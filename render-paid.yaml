@@ -1,0 +1,16 @@
+# Render Blueprint: keeps accounts and companies on a small persistent disk.
+# Costs money: 0.5 CPU / 512 MB instance ($7/month) + 1 GB disk ($0.25/month).
+services:
+  - type: web
+    name: utilisight
+    runtime: docker
+    plan: 0.5c-512mb
+    healthCheckPath: /
+    autoDeployTrigger: 'off'
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: REQUIRE_HTTPS
+        value: "1"

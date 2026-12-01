@@ -1,0 +1,11 @@
+# Render Blueprint: free demo. Data is NOT kept (see README, "Deploy on Render").
+services:
+  - type: web
+    name: utilisight
+    runtime: docker
+    plan: free
+    healthCheckPath: /
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: REQUIRE_HTTPS
+        value: "1"

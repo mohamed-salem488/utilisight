@@ -28,3 +28,13 @@ PORT=3911 DATA_DIR=<same dir> node test-auth.js
 ```
 
 Not built yet: email verification, password reset, bank connectors, utilization tracker.
+
+## Deploy on Render
+
+The repo has a `Dockerfile` (installs the PDF and OCR tools the app needs) and two Blueprints.
+
+1. Sign in at render.com with GitHub and let Render read the `utilisight` repo.
+2. New > Blueprint, pick this repo, and use `render.yaml` (free demo) or set the Blueprint path to `render-paid.yaml` (keeps data).
+3. Apply. The first build takes a few minutes. Open the `onrender.com` URL Render shows.
+
+Free plan: sleeps after 15 minutes idle (about a minute to wake), and the filesystem is wiped on every restart, so accounts and saved companies disappear. Use it as a demo only. `render-paid.yaml` mounts a 1 GB disk at `/data` so accounts and companies survive restarts and deploys.
