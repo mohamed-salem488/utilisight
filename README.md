@@ -38,3 +38,7 @@ The repo has a `Dockerfile` (installs the PDF and OCR tools the app needs) and t
 3. Apply. The first build takes a few minutes. Open the `onrender.com` URL Render shows.
 
 Free plan: sleeps after 15 minutes idle (about a minute to wake), and the filesystem is wiped on every restart, so accounts and saved companies disappear. Use it as a demo only. `render-paid.yaml` mounts a 1 GB disk at `/data` so accounts and companies survive restarts and deploys.
+
+## Deploy on a VPS
+
+`docker-compose.yml` runs the app behind Caddy with automatic HTTPS and keeps data in the named volume `utilisight_data`; `deploy/backup.sh` snapshots that volume nightly. Full runbook: [DEPLOY.md](DEPLOY.md).
