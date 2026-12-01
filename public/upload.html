@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Import data — Utilisight</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site">
+  <div class="logo">Utili<span>sight</span></div>
+  <nav><a href="index.html">Home</a><a href="upload.html" class="active">Import data</a><a href="app.html">Dashboard</a></nav>
+</header>
+<main>
+  <h1>Import financial statements</h1>
+  <p class="lead">Three ways in. Everything lands on a verify screen before anything is saved.</p>
+
+  <div class="panel">
+    <h2 style="margin-top:0">A. Excel or CSV (recommended)</h2>
+    <p class="muted">One row per line item, one column per year. <a href="template.csv" download>Download the template</a>.</p>
+    <div class="row">
+      <input type="file" id="fileInput" accept=".csv,.xlsx,.xls,.pdf">
+      <button onclick="uploadFile()">Read file</button>
+    </div>
+    <p class="muted" style="margin-bottom:0">PDF works too — text PDFs are read directly, scanned PDFs go through OCR.</p>
+  </div>
+
+  <div class="panel">
+    <h2 style="margin-top:0">B. Google Sheets link</h2>
+    <p class="muted">Share the sheet as "Anyone with the link can view", then paste the link.</p>
+    <div class="row">
+      <input type="text" id="sheetUrl" placeholder="https://docs.google.com/spreadsheets/d/..." style="min-width:380px">
+      <button class="secondary" onclick="importSheet()">Import sheet</button>
+    </div>
+  </div>
+
+  <div id="status"></div>
+
+  <div id="verify" style="display:none">
+    <h2>Verify before saving</h2>
+    <div class="callout">Check every number against your source and fix anything wrong. Unmatched rows are listed below — they are ignored unless you add them to the template wording.</div>
+    <div class="row" style="margin:10px 0">
+      <label class="muted">Company name <input type="text" id="companyName" value="Demo Trading Co."></label>
+    </div>
+    <div id="verifyTable"></div>
+    <div id="unmatched"></div>
+    <div class="row" style="margin-top:12px">
+      <button onclick="saveAll()">Looks right — save</button>
+      <button class="secondary" onclick="location.reload()">Discard</button>
+    </div>
+  </div>
+</main>
+<script>
+let parsed = null;
+const LINES = [
+  ['revenue','Revenue (Sales)'],['cogs','Cost of Goods Sold'],['opex','Operating Expenses'],['ebit','Operating Income (EBIT)'],['interest','Interest Expense'],['netIncome','Net Income'],
+  ['cash','Cash & Equivalents'],['receivables','Accounts Receivable'],['inventory','Inventory'],['currentAssets','Total Current Assets'],['totalAssets','Total Assets'],
+  ['payables','Accounts Payable'],['currentLiabilities','Total Current Liabilities'],['totalLiabilities','Total Liabilities'],['equity','Total Equity']
+];
+function status(html, isErr) { document.getElementById('status').innerHTML = '<div class="' + (isErr ? 'error' : 'callout') + '">' + html + '</div>'; }
+
+async function uploadFile() {
+  const f = document.getElementById('fileInput').files[0];
+  if (!f) { status('Choose a file first.', true); return; }
+  status('Reading ' + f.name + '...');
+  const fd = new FormData();
+  fd.append('file', f);
+  const r = await fetch('/api/parse-upload', { method: 'POST', body: fd });
+  const j = await r.json();
+  if (!r.ok) { status(j.error || 'Could not parse the file.', true); return; }
+  parsed = j;
+  status('Read <b>' + j.source + '</b>' + (j.kind === 'pdf' ? (j.ocr ? ' (scanned PDF — OCR used, check numbers carefully)' : ' (text PDF)') : '') + '. Review below.');
+  renderVerify();
+}
+
+async function importSheet() {
+  const url = document.getElementById('sheetUrl').value.trim();
+  if (!url) { status('Paste a Google Sheets link first.', true); return; }
+  status('Importing sheet...');
+  const r = await fetch('/api/import-sheet', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+  const j = await r.json();
+  if (!r.ok) { status(j.error || 'Import failed.', true); return; }
+  parsed = j;
+  status('Sheet imported. Review below.');
+  renderVerify();
+}
+
+function renderVerify() {
+  if (!parsed) return;
+  let years = parsed.years.slice();
+  if (!years.length) years = ['2024', '2025'];
+  let h = '<table class="result"><thead><tr><th>Line item</th>';
+  years.forEach(y => { h += '<th>' + y + '</th>'; });
+  h += '</tr></thead><tbody>';
+  LINES.forEach(([key, label]) => {
+    h += '<tr><td>' + label + '</td>';
+    years.forEach(y => {
+      const v = parsed.data[key] && parsed.data[key][y] !== undefined ? parsed.data[key][y] : '';
+      h += '<td><input data-key="' + key + '" data-year="' + y + '" value="' + v + '"></td>';
+    });
+    h += '</tr>';
+  });
+  h += '</tbody></table>';
+  document.getElementById('verifyTable').innerHTML = h;
+  document.getElementById('unmatched').innerHTML = parsed.unmatched && parsed.unmatched.length
+    ? '<p class="muted">Rows not recognized (ignored): ' + parsed.unmatched.slice(0, 12).join(', ') + (parsed.unmatched.length > 12 ? '…' : '') + '</p>' : '';
+  document.getElementById('verify').style.display = 'block';
+  document.getElementById('verify').scrollIntoView({ behavior: 'smooth' });
+}
+
+if (location.hash === '#demo') {
+  fetch('/api/demo-parse').then(r => r.json()).then(j => { parsed = j; status('Demo data loaded. Review below.'); renderVerify(); });
+}
+async function saveAll() {
+  const years = parsed.years.length ? parsed.years : ['2024', '2025'];
+  const data = {};
+  document.querySelectorAll('#verifyTable input').forEach(inp => {
+    const v = parseFloat(String(inp.value).replace(/,/g, ''));
+    if (isNaN(v)) return;
+    if (!data[inp.dataset.key]) data[inp.dataset.key] = {};
+    data[inp.dataset.key][inp.dataset.year] = v;
+  });
+  const r = await fetch('/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: document.getElementById('companyName').value, years, data }) });
+  const j = await r.json();
+  if (!r.ok) { status(j.error || 'Save failed.', true); return; }
+  location.href = 'app.html?slug=' + encodeURIComponent(j.slug);
+}
+</script>
+</body>
+</html>

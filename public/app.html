@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard — Utilisight</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site">
+  <div class="logo">Utili<span>sight</span></div>
+  <nav><a href="index.html">Home</a><a href="upload.html">Import data</a><a href="app.html" class="active">Dashboard</a></nav>
+</header>
+<main>
+  <div id="top"><p class="lead">Loading...</p></div>
+  <div id="flags"></div>
+  <div id="charts" class="grid"></div>
+  <div id="statements"></div>
+  <div id="trends"></div>
+  <div id="ratios"></div>
+</main>
+<script>
+const qs = new URLSearchParams(location.search);
+const fmt = x => x === null || x === undefined || x === '' ? '—' : Number(x).toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+async function boot() {
+  let slug = qs.get('slug');
+  if (!slug) {
+    const list = await (await fetch('/api/companies')).json();
+    if (!list.length) {
+      document.getElementById('top').innerHTML = '<h1>No data yet</h1><p class="lead">Import your first statement to see the dashboard.</p><a href="upload.html"><button>Import data</button></a>';
+      return;
+    }
+    slug = list[0].slug;
+  }
+  const c = await (await fetch('/api/company/' + encodeURIComponent(slug))).json();
+  if (c.error) { document.getElementById('top').innerHTML = '<div class="error">Company not found.</div>'; return; }
+  render(c);
+}
+
+function render(c) {
+  document.getElementById('top').innerHTML =
+    '<h1>' + c.name + '</h1><p class="lead">' + c.years.length + ' year(s) on file: ' + c.years.join(', ') + ' · updated ' + (c.updatedAt || '').slice(0, 10) + '</p>';
+
+  document.getElementById('flags').innerHTML =
+    '<h2>Health summary</h2>' + c.flags.map(f => '<span class="badge ' + f.type + '" style="margin:3px 6px 3px 0">' + f.text + '</span>').join('');
+
+  // charts
+  document.getElementById('charts').innerHTML =
+    '<div class="chart"><h3 style="margin-top:0">Revenue vs Net income</h3>' + barChart(c.years, [
+      { label: 'Revenue', color: '#38bdf8', vals: c.years.map(y => val(c, 'revenue', y)) },
+      { label: 'Net income', color: '#34d399', vals: c.years.map(y => val(c, 'netIncome', y)) }
+    ]) + '</div>' +
+    '<div class="chart"><h3 style="margin-top:0">Assets, liabilities, equity</h3>' + barChart(c.years, [
+      { label: 'Assets', color: '#818cf8', vals: c.years.map(y => val(c, 'totalAssets', y)) },
+      { label: 'Liabilities', color: '#f87171', vals: c.years.map(y => val(c, 'totalLiabilities', y)) },
+      { label: 'Equity', color: '#fbbf24', vals: c.years.map(y => val(c, 'equity', y)) }
+    ]) + '</div>';
+
+  // statements side by side
+  let s = '<h2>Statements</h2>';
+  s += '<div class="panel"><h3 style="margin-top:0">Income statement</h3><table class="result"><tr><th>Line</th>' + c.years.map(y => '<th>' + y + '</th>').join('') + '</tr>';
+  ['revenue','cogs','opex','ebit','interest','netIncome'].forEach(k => {
+    s += '<tr><td>' + label(c, k) + '</td>' + c.years.map(y => '<td>' + fmt(val(c, k, y)) + '</td>').join('') + '</tr>';
+  });
+  s += '</table><h3>Balance sheet</h3><table class="result"><tr><th>Line</th>' + c.years.map(y => '<th>' + y + '</th>').join('') + '</tr>';
+  ['cash','receivables','inventory','currentAssets','totalAssets','payables','currentLiabilities','totalLiabilities','equity'].forEach(k => {
+    s += '<tr><td>' + label(c, k) + '</td>' + c.years.map(y => '<td>' + fmt(val(c, k, y)) + '</td>').join('') + '</tr>';
+  });
+  s += '</table></div>';
+  document.getElementById('statements').innerHTML = s;
+
+  // trends
+  let t = '<h2>Year-over-year trends</h2><div class="panel"><table class="result"><tr><th>Line</th><th>Change</th><th>%</th></tr>';
+  const labels = {}; c.lines.forEach(l => labels[l.key] = l.label);
+  c.trends.forEach(tr => {
+    const cls = tr.abs > 0 ? 'up' : (tr.abs < 0 ? 'down' : '');
+    t += '<tr><td>' + (labels[tr.key] || tr.key) + ' (' + tr.from + '→' + tr.to + ')</td><td class="' + cls + '">' + fmt(tr.abs) + '</td><td class="' + cls + '">' + (tr.pct === null ? '—' : tr.pct + '%') + '</td></tr>';
+  });
+  t += '</table></div>';
+  document.getElementById('trends').innerHTML = c.trends.length ? t : '';
+
+  // ratios
+  const groups = [
+    ['Liquidity', 'liquidity', [['currentRatio','Current ratio'],['quickRatio','Quick ratio'],['cashRatio','Cash ratio']]],
+    ['Profitability (%)', 'profitability', [['grossMargin','Gross margin'],['operatingMargin','Operating margin'],['netMargin','Net margin'],['roa','ROA'],['roe','ROE']]],
+    ['Leverage', 'leverage', [['debtRatio','Debt ratio (%)'],['debtToEquity','Debt / equity'],['interestCoverage','Interest coverage']]],
+    ['Efficiency', 'efficiency', [['assetTurnover','Asset turnover'],['inventoryTurnover','Inventory turnover'],['inventoryDays','Inventory days'],['receivablesTurnover','Receivables turnover'],['collectionDays','Collection days'],['payablesDays','Payables days']]]
+  ];
+  let r = '<h2>Ratio analysis</h2>';
+  groups.forEach(([title, gk, items]) => {
+    r += '<div class="panel"><h3 style="margin-top:0">' + title + '</h3><table class="result"><tr><th>Ratio</th>' + c.years.map(y => '<th>' + y + '</th>').join('') + '</tr>';
+    items.forEach(([k, lab]) => {
+      r += '<tr><td>' + lab + '</td>' + c.ratios.map(rr => '<td>' + fmt(rr[gk][k]) + '</td>').join('') + '</tr>';
+    });
+    r += '</table></div>';
+  });
+  document.getElementById('ratios').innerHTML = r;
+}
+
+function val(c, k, y) { return c.data[k] && c.data[k][y] !== undefined ? c.data[k][y] : null; }
+function label(c, k) { const l = c.lines.find(x => x.key === k); return l ? l.label : k; }
+
+function barChart(years, series) {
+  const W = 420, H = 200, pad = 34;
+  const all = series.flatMap(s => s.vals.filter(v => v !== null));
+  if (!all.length) return '<p class="muted">No data yet.</p>';
+  const max = Math.max.apply(null, all.map(Math.abs)) * 1.1;
+  const groupW = (W - pad) / years.length;
+  const barW = groupW / (series.length + 1);
+  let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto">';
+  svg += '<line x1="' + pad + '" y1="' + (H - pad) + '" x2="' + W + '" y2="' + (H - pad) + '" stroke="#2b3c50"/>';
+  years.forEach((y, yi) => {
+    series.forEach((s, si) => {
+      const v = s.vals[yi];
+      if (v === null) return;
+      const h = Math.abs(v) / max * (H - 2 * pad);
+      const x = pad + yi * groupW + si * barW + 4;
+      const yy = v >= 0 ? H - pad - h : H - pad;
+      svg += '<rect x="' + x + '" y="' + yy + '" width="' + (barW - 3) + '" height="' + h + '" fill="' + s.color + '" rx="3"/>';
+    });
+    svg += '<text x="' + (pad + yi * groupW + groupW / 2) + '" y="' + (H - pad + 15) + '" fill="#9db0c3" font-size="11" text-anchor="middle">' + y + '</text>';
+  });
+  series.forEach((s, si) => {
+    svg += '<rect x="' + (pad + si * 130) + '" y="4" width="10" height="10" fill="' + s.color + '" rx="2"/><text x="' + (pad + si * 130 + 14) + '" y="13" fill="#9db0c3" font-size="11">' + s.label + '</text>';
+  });
+  return svg + '</svg>';
+}
+boot();
+</script>
+</body>
+</html>
